@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-alfa-txpower-keeper
-===================
+ATXPK — Alfa TX Power Keeper
+==============================
 Keep the ALFA AWUS036ACHM (USB VID:PID 0e8d:7610) at the target TX power.
 
 Primary method:  patch the mt76 debugfs EEPROM at offset 0x52 with value 0x1e.
@@ -9,6 +9,13 @@ Secondary method: continuously re-apply `iw dev <iface> set txpower fixed 2000`.
 
 The correct phy is discovered at runtime by matching the USB device against
 /sys/class/ieee80211/phy*/device. Phy numbers are never hardcoded.
+
+NEW IN v1.1.0:
+- Interactive terminal menu (run without args)
+- "Connect USB" mode with auto-detection
+- Spinner animation while waiting for adapter
+- Colored terminal output
+- Renamed to ATXPK (short & clean)
 
 DISCLAIMER: 0e8d:7610 is a generic MediaTek MT7610U ID, not unique to ALFA.
 Other adapters share this VID:PID. Verify your hardware.
@@ -30,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 VENDOR_ID = "0e8d"
 PRODUCT_ID = "7610"
@@ -46,10 +53,24 @@ SYSFS_USB = Path("/sys/bus/usb/devices")
 SYSFS_IEEE80211 = Path("/sys/class/ieee80211")
 DEBUGFS_BASE = Path("/sys/kernel/debug")
 
-INSTALL_DIR = Path("/opt/alfa-txpower-keeper")
-SERVICE_NAME = "alfa-txpower-keeper.service"
-UDEV_RULE = "99-alfa-txpower-keeper.rules"
-SBIN_LINK = Path("/usr/local/sbin/alfa-txpower-keeper")
+INSTALL_DIR = Path("/opt/atxpk")
+SERVICE_NAME = "atxpk.service"
+UDEV_RULE = "99-atxpk.rules"
+SBIN_LINK = Path("/usr/local/sbin/atxpk")
+
+# ANSI colors
+C_RESET = "\033[0m"
+C_BOLD = "\033[1m"
+C_GREEN = "\033[32m"
+C_YELLOW = "\033[33m"
+C_RED = "\033[31m"
+C_CYAN = "\033[36m"
+C_MAGENTA = "\033[35m"
+C_BLUE = "\033[34m"
+
+
+def color(text: str, code: str) -> str:
+    return f"{code}{text}{C_RESET}"
 
 
 @dataclass
@@ -74,7 +95,7 @@ class PhyInfo:
 # Logging
 # ---------------------------------------------------------------------------
 def setup_logging(verbose: bool = False) -> logging.Logger:
-    logger = logging.getLogger("alfa-txpower-keeper")
+    logger = logging.getLogger("atxpk")
     logger.setLevel(logging.DEBUG if verbose else logging.INFO)
     logger.propagate = False
 
@@ -96,10 +117,58 @@ def setup_logging(verbose: bool = False) -> logging.Logger:
 
 
 # ---------------------------------------------------------------------------
+# Terminal UI helpers
+# ---------------------------------------------------------------------------
+def print_banner() -> None:
+    banner = f"""
+{C_CYAN} .--..--..--..--..--..--..--..--..--..--..--.{C_RESET}
+{C_CYAN}/ .. \\.. \\.. \\.. \\.. \\.. \\.. \\.. \\.. \\.. \\.. \\{C_RESET}
+{C_CYAN}\\ \\/\\ `\\'\\ `\\'\\ `\\'\\ `\\'\\ `\\'\\ `\\'\\ `\\'\\ `\\'\\ `\\'\\ \\/ /{C_RESET}
+{C_CYAN} \\/ /`--'`--'`--'`--'`--'`--'`--'`--'`--'\\/ /{C_RESET}
+{C_CYAN} / /\\                                    / /\\{C_RESET}
+{C_CYAN}/ /\\ \\  .d8b.  db      d88888b  .d8b.   / /\\ \\{C_RESET}
+{C_CYAN}\\ \\/ / d8' `8b 88      88'     d8' `8b  \\ \\/ /{C_RESET}
+{C_CYAN} \\/ /  88ooo88 88      88ooo   88ooo88   \\/ /{C_RESET}   {C_BOLD}ATXPK{C_RESET}
+{C_CYAN} / /\\  88~~~88 88      88~~~   88~~~88   / /\\{C_RESET}
+{C_CYAN}/ /\\ \\ 88   88 88booo. 88      88   88  / /\\ \\{C_RESET}
+{C_CYAN}\\ \\/ / YP   YP Y88888P YP      YP   YP  \\ \\/ /{C_RESET}
+{C_CYAN} \\/ /                                    \\/ /{C_RESET}
+{C_CYAN} / /\\.--..--..--..--..--..--..--..--..--./ /\\{C_RESET}
+{C_CYAN}/ /\\ \\.. \\.. \\.. \\.. \\.. \\.. \\.. \\.. \\.. \\/\\ \\{C_RESET}
+{C_CYAN}\\ `'\\ `'\\ `'\\ `'\\ `'\\ `'\\ `'\\ `'\\ `'\\ `'\\ `' /{C_RESET}
+{C_CYAN} `--'`--'`--'`--'`--'`--'`--'`--'`--'`--'`--'{C_RESET}
+"""
+    print(banner)
+    print(f"  {C_BOLD}ATXPK v{__version__}{C_RESET} — Alfa TX Power Keeper — by {C_CYAN}@KiMiGuel{C_RESET}\n")
+
+
+def print_menu() -> None:
+    print(f"{C_BOLD}╔══════════════════════════════════════╗{C_RESET}")
+    print(f"{C_BOLD}║         ATXPK v{__version__:<6}                 ║{C_RESET}")
+    print(f"{C_BOLD}╠══════════════════════════════════════╣{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_GREEN}[1]{C_RESET} Fix Now — Connect USB & Apply   {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_YELLOW}[2]{C_RESET} Install Service (Persistent)    {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_RED}[3]{C_RESET} Uninstall Service              {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_CYAN}[4]{C_RESET} Check Status                   {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_MAGENTA}[5]{C_RESET} Exit                           {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}╚══════════════════════════════════════╝{C_RESET}\n")
+
+
+def spinner(msg: str, duration: float = 0.1) -> None:
+    chars = "|/-\\"
+    for c in chars:
+        sys.stdout.write(f"\r{C_YELLOW}[{c}]{C_RESET} {msg}")
+        sys.stdout.flush()
+        time.sleep(duration)
+    sys.stdout.write("\r" + " " * (len(msg) + 10) + "\r")
+    sys.stdout.flush()
+
+
+# ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
 def run(*cmd: str, check: bool = False, timeout: int = 30) -> subprocess.CompletedProcess:
-    logger = logging.getLogger("alfa-txpower-keeper")
+    logger = logging.getLogger("atxpk")
     logger.debug("Running: %s", " ".join(cmd))
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
@@ -123,7 +192,7 @@ def read_text(path: Path) -> Optional[str]:
 
 def require_root() -> None:
     if os.geteuid() != 0:
-        print("This operation requires root privileges. Re-run with sudo.", file=sys.stderr)
+        print(f"{C_RED}[!] This operation requires root privileges. Re-run with sudo.{C_RESET}", file=sys.stderr)
         sys.exit(1)
 
 
@@ -205,13 +274,13 @@ def read_eeprom_byte(path: Path, offset: int) -> Optional[int]:
             data = fh.read(1)
             return data[0] if data else None
     except OSError as exc:
-        logging.getLogger("alfa-txpower-keeper").warning("Cannot read EEPROM: %s", exc)
+        logging.getLogger("atxpk").warning("Cannot read EEPROM: %s", exc)
         return None
 
 
 def write_eeprom_byte(path: Path, offset: int, value: int) -> bool:
     """Attempt the write directly; do not pre-check writability."""
-    logger = logging.getLogger("alfa-txpower-keeper")
+    logger = logging.getLogger("atxpk")
     try:
         with open(path, "r+b") as fh:
             fh.seek(offset)
@@ -234,9 +303,9 @@ def current_txpower(interface: str) -> Optional[float]:
 def iw_set_txpower(interface: str, dbm: int) -> bool:
     result = run("iw", "dev", interface, "set", "txpower", "fixed", str(dbm * 100))
     if result.returncode == 0:
-        logging.getLogger("alfa-txpower-keeper").info("Applied iw txpower fixed %d mBm on %s", dbm * 100, interface)
+        logging.getLogger("atxpk").info("Applied iw txpower fixed %d mBm on %s", dbm * 100, interface)
         return True
-    logging.getLogger("alfa-txpower-keeper").warning("iw set txpower failed on %s: %s", interface, result.stderr.strip())
+    logging.getLogger("atxpk").warning("iw set txpower failed on %s: %s", interface, result.stderr.strip())
     return False
 
 
@@ -264,7 +333,7 @@ class Keeper:
         self.eeprom_value = eeprom_value
         self.max_retries = max_retries
         self.retry_delay = DEFAULT_RETRY_DELAY
-        self.logger = logging.getLogger("alfa-txpower-keeper")
+        self.logger = logging.getLogger("atxpk")
         self._shutdown = False
 
     def signal_handler(self, _signum, _frame):
@@ -442,17 +511,167 @@ class Keeper:
 
 
 # ---------------------------------------------------------------------------
+# Interactive Menu
+# ---------------------------------------------------------------------------
+def fix_now(args: argparse.Namespace) -> int:
+    """Interactive 'Connect USB' mode — smart detection."""
+    print_banner()
+    print(f"{C_CYAN}[*]{C_RESET} {C_BOLD}Fix Now Mode{C_RESET}\n")
+
+    keeper = Keeper(
+        interface=args.interface,
+        target_dbm=args.target_dbm,
+        interval=args.interval,
+        eeprom_offset=args.eeprom_offset,
+        eeprom_value=args.eeprom_value,
+        max_retries=args.max_retries,
+    )
+
+    # Check if Alfa is already plugged in
+    adapter = find_adapter()
+
+    if adapter:
+        # Alfa already connected — apply patch immediately
+        print(f"{C_GREEN}[+]{C_RESET} Alfa detected: {C_BOLD}{adapter.vendor_id}:{adapter.product_id}{C_RESET}")
+        print(f"{C_GREEN}[+]{C_RESET} Bus {adapter.busnum} Device {adapter.devnum}")
+        print(f"{C_CYAN}[*]{C_RESET} Applying patch now...\n")
+
+        phy_info = keeper.wait_for_phy(adapter)
+        if not phy_info:
+            print(f"{C_RED}[!]{C_RESET} Could not find wireless phy for adapter.\n")
+            return 1
+
+        result = _apply_fix(keeper, phy_info)
+
+        if result == 0:
+            print(f"{C_CYAN}[*]{C_RESET} {C_BOLD}Tip:{C_RESET} For best results, unplug and reconnect the Alfa.\n")
+        return result
+
+    # Alfa not connected — wait for it
+    print(f"{C_YELLOW}[!]{C_RESET} Alfa not detected.")
+    print(f"{C_CYAN}[*]{C_RESET} Please {C_BOLD}connect{C_RESET} your ALFA AWUS036ACHM USB adapter now.\n")
+
+    attempts = 0
+    while adapter is None and attempts < keeper.max_retries:
+        adapter = find_adapter()
+        if adapter:
+            break
+        spinner("Waiting for Alfa...", 0.15)
+        attempts += 1
+
+    if not adapter:
+        print(f"\n{C_RED}[!]{C_RESET} Adapter not detected after {keeper.max_retries} attempts.")
+        print(f"{C_RED}[!]{C_RESET} Make sure the Alfa is plugged in and recognized by `lsusb`.\n")
+        return 1
+
+    print(f"\n{C_GREEN}[+]{C_RESET} Adapter connected: {C_BOLD}{adapter.vendor_id}:{adapter.product_id}{C_RESET}")
+    print(f"{C_GREEN}[+]{C_RESET} Bus {adapter.busnum} Device {adapter.devnum}\n")
+
+    phy_info = keeper.wait_for_phy(adapter)
+    if not phy_info:
+        print(f"{C_RED}[!]{C_RESET} Could not find wireless phy for adapter.\n")
+        return 1
+
+    result = _apply_fix(keeper, phy_info)
+    return result
+
+
+def _apply_fix(keeper: Keeper, phy_info: PhyInfo) -> int:
+    """Apply the EEPROM patch and iw fallback, return exit code."""
+    print(f"{C_GREEN}[+]{C_RESET} PHY: {C_BOLD}{phy_info.phy}{C_RESET}")
+    print(f"{C_GREEN}[+]{C_RESET} Interface: {C_BOLD}{phy_info.interface or 'N/A'}{C_RESET}\n")
+
+    print(f"{C_CYAN}[*]{C_RESET} Applying EEPROM patch...")
+    eeprom_ok = keeper.patch_eeprom(phy_info)
+
+    if eeprom_ok:
+        print(f"{C_GREEN}[+]{C_RESET} EEPROM patch verified!\n")
+    else:
+        print(f"{C_YELLOW}[!]{C_RESET} EEPROM patch failed, trying iw fallback...\n")
+
+    iface = phy_info.interface
+    if iface:
+        tx = current_txpower(iface)
+        if tx is not None:
+            print(f"{C_CYAN}[*]{C_RESET} Current TX power: {C_BOLD}{tx:.1f} dBm{C_RESET}")
+
+        if not (tx and tx >= keeper.target_dbm):
+            print(f"{C_CYAN}[*]{C_RESET} Applying iw txpower fallback...")
+            keeper.apply_iw(phy_info)
+            time.sleep(0.5)
+            tx = current_txpower(iface)
+
+        if tx and tx >= keeper.target_dbm:
+            print(f"\n{C_GREEN}[+]{C_RESET} {C_BOLD}SUCCESS!{C_RESET} TX power is now {C_BOLD}{tx:.1f} dBm{C_RESET}")
+            print(f"{C_GREEN}[+]{C_RESET} Fix applied for this session.\n")
+            return 0
+        else:
+            tx_str = f"{tx:.1f} dBm" if tx else "unknown"
+            print(f"\n{C_YELLOW}[!]{C_RESET} TX power is {tx_str} — may need driver fix or reg domain setup.\n")
+            return 1
+    else:
+        print(f"{C_YELLOW}[!]{C_RESET} No interface found — cannot verify TX power.\n")
+        return 1 if not eeprom_ok else 0
+
+
+def menu() -> int:
+    """Interactive terminal menu."""
+    print_banner()
+
+    while True:
+        print_menu()
+        choice = input(f"{C_BOLD}Select option [1-5]: {C_RESET}").strip()
+
+        if choice == "1":
+            args = build_parser().parse_args([])
+            return fix_now(args)
+
+        elif choice == "2":
+            require_root()
+            print(f"\n{C_CYAN}[*]{C_RESET} Installing systemd service...\n")
+            ret = install()
+            if ret == 0:
+                print(f"{C_GREEN}[+]{C_RESET} Service installed and started!\n")
+                print(f"{C_CYAN}[*]{C_RESET} The fix will apply automatically when you plug in the Alfa.\n")
+            else:
+                print(f"{C_RED}[!]{C_RESET} Installation failed. Check logs above.\n")
+            return ret
+
+        elif choice == "3":
+            require_root()
+            print(f"\n{C_YELLOW}[!]{C_RESET} Uninstalling systemd service...\n")
+            ret = uninstall()
+            if ret == 0:
+                print(f"{C_GREEN}[+]{C_RESET} Service uninstalled.\n")
+            return ret
+
+        elif choice == "4":
+            print(f"\n{C_CYAN}[*]{C_RESET} Checking adapter status...\n")
+            return status()
+
+        elif choice == "5":
+            print(f"\n{C_CYAN}[*]{C_RESET} Exiting. Stay safe!\n")
+            return 0
+
+        else:
+            print(f"{C_RED}[!]{C_RESET} Invalid option. Please choose 1-5.\n")
+
+
+# ---------------------------------------------------------------------------
 # Install / uninstall
 # ---------------------------------------------------------------------------
 def install() -> int:
     require_root()
-    logger = logging.getLogger("alfa-txpower-keeper")
+    logger = logging.getLogger("atxpk")
 
     INSTALL_DIR.mkdir(parents=True, exist_ok=True)
-    script = INSTALL_DIR / "alfa-txpower-keeper.py"
+    script = INSTALL_DIR / "atxpk"
     if not script.is_file():
-        logger.error("Source script missing at %s", script)
-        return 1
+        # Copy ourselves to install dir
+        import shutil
+        src = Path(__file__).resolve()
+        shutil.copy2(src, script)
+        logger.info("Copied script to %s", script)
 
     if SBIN_LINK.exists() or SBIN_LINK.is_symlink():
         SBIN_LINK.unlink()
@@ -461,7 +680,7 @@ def install() -> int:
     service_path = Path("/etc/systemd/system") / SERVICE_NAME
     service_path.write_text(
         f"""[Unit]
-Description=ALFA AWUS036ACHM TX power keeper
+Description=ATXPK — Alfa TX Power Keeper
 After=sys-kernel-debug.mount network.target
 Wants=sys-kernel-debug.mount
 
@@ -472,7 +691,7 @@ Restart=on-failure
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
-SyslogIdentifier=alfa-txpower-keeper
+SyslogIdentifier=atxpk
 
 [Install]
 WantedBy=multi-user.target
@@ -481,7 +700,7 @@ WantedBy=multi-user.target
 
     udev_path = Path("/etc/udev/rules.d") / UDEV_RULE
     udev_path.write_text(
-        f"""# Trigger alfa-txpower-keeper when a 0e8d:7610 adapter is connected.
+        f"""# Trigger ATXPK when a 0e8d:7610 adapter is connected.
 ACTION=="add", SUBSYSTEM=="usb", ATTR{{idVendor}}=="{VENDOR_ID}", ATTR{{idProduct}}=="{PRODUCT_ID}", TAG+="systemd", ENV{{SYSTEMD_WANTS}}+="{SERVICE_NAME}"
 ACTION=="change", SUBSYSTEM=="usb", ATTR{{idVendor}}=="{VENDOR_ID}", ATTR{{idProduct}}=="{PRODUCT_ID}", TAG+="systemd", ENV{{SYSTEMD_WANTS}}+="{SERVICE_NAME}"
 """
@@ -490,6 +709,7 @@ ACTION=="change", SUBSYSTEM=="usb", ATTR{{idVendor}}=="{VENDOR_ID}", ATTR{{idPro
     run("systemctl", "daemon-reload", check=True)
     run("udevadm", "control", "--reload-rules", check=True)
     run("systemctl", "enable", SERVICE_NAME, check=True)
+    run("systemctl", "start", SERVICE_NAME, check=True)
 
     logger.info("Installed systemd service and udev rules")
     return 0
@@ -497,7 +717,7 @@ ACTION=="change", SUBSYSTEM=="usb", ATTR{{idVendor}}=="{VENDOR_ID}", ATTR{{idPro
 
 def uninstall() -> int:
     require_root()
-    logger = logging.getLogger("alfa-txpower-keeper")
+    logger = logging.getLogger("atxpk")
 
     run("systemctl", "stop", SERVICE_NAME, check=False)
     run("systemctl", "disable", SERVICE_NAME, check=False)
@@ -506,6 +726,15 @@ def uninstall() -> int:
         if path.exists():
             path.unlink()
             logger.info("Removed %s", path)
+
+    if SBIN_LINK.exists() or SBIN_LINK.is_symlink():
+        SBIN_LINK.unlink()
+        logger.info("Removed %s", SBIN_LINK)
+
+    if INSTALL_DIR.is_dir():
+        import shutil
+        shutil.rmtree(INSTALL_DIR)
+        logger.info("Removed %s", INSTALL_DIR)
 
     run("systemctl", "daemon-reload", check=True)
     run("udevadm", "control", "--reload-rules", check=True)
@@ -516,25 +745,27 @@ def uninstall() -> int:
 def status() -> int:
     adapter = find_adapter()
     if not adapter:
-        print("Adapter: NOT PRESENT")
+        print(f"{C_RED}[!]{C_RESET} Adapter: {C_BOLD}NOT PRESENT{C_RESET}")
         return 0
 
-    print(f"Adapter:  {adapter.vendor_id}:{adapter.product_id}")
-    print(f"  Bus:    {adapter.busnum}:{adapter.devnum}")
-    print(f"  Vendor: {adapter.manufacturer or 'N/A'}")
-    print(f"  Product: {adapter.product or 'N/A'}")
+    print(f"{C_GREEN}[+]{C_RESET} Adapter:  {C_BOLD}{adapter.vendor_id}:{adapter.product_id}{C_RESET}")
+    print(f"{C_GREEN}[+]{C_RESET}   Bus:    {adapter.busnum}:{adapter.devnum}")
+    print(f"{C_GREEN}[+]{C_RESET}   Vendor: {adapter.manufacturer or 'N/A'}")
+    print(f"{C_GREEN}[+]{C_RESET}   Product: {adapter.product or 'N/A'}")
 
     phy = find_phy(adapter)
     if phy:
         iface = find_interface(phy)
         tx = current_txpower(iface) if iface else None
         eeprom = eeprom_path(phy)
-        print(f"  Phy:    {phy}")
-        print(f"  Iface:  {iface or 'N/A'}")
-        print(f"  TX pwr: {tx if tx is not None else 'N/A'} dBm")
-        print(f"  EEPROM: {eeprom or 'N/A'}")
+        print(f"{C_GREEN}[+]{C_RESET}   Phy:    {phy}")
+        print(f"{C_GREEN}[+]{C_RESET}   Iface:  {iface or 'N/A'}")
+        tx_color = C_GREEN if (tx and tx >= 15) else C_YELLOW if (tx and tx >= 10) else C_RED
+        print(f"{C_GREEN}[+]{C_RESET}   TX pwr: {tx_color}{tx if tx is not None else 'N/A'} dBm{C_RESET}")
+        print(f"{C_GREEN}[+]{C_RESET}   EEPROM: {eeprom or 'N/A'}")
     else:
-        print("  Phy:    NOT FOUND")
+        print(f"{C_YELLOW}[!]{C_RESET}   Phy:    NOT FOUND")
+    print()
     return 0
 
 
@@ -542,7 +773,7 @@ def status() -> int:
 # CLI
 # ---------------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="alfa-txpower-keeper")
+    parser = argparse.ArgumentParser(prog="atxpk")
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     parser.add_argument("-v", "--verbose", action="store_true")
     parser.add_argument("-i", "--interface", default=DEFAULT_INTERFACE,
@@ -560,6 +791,7 @@ def build_parser() -> argparse.ArgumentParser:
         "install": "Install systemd service and udev rules",
         "uninstall": "Remove systemd service and udev rules",
         "status": "Show adapter status",
+        "fix": "Interactive fix mode (connect USB)",
     }.items():
         p = sub.add_parser(name, help=help_text)
         p.add_argument("-v", "--verbose", action="store_true")
@@ -571,6 +803,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     setup_logging(verbose=args.verbose)
+
+    # Show interactive menu if no command given and we're in a TTY
+    if not args.command and sys.stdout.isatty():
+        return menu()
 
     command = args.command or "daemon"
     keeper = Keeper(
@@ -593,13 +829,15 @@ def main(argv: Optional[list[str]] = None) -> int:
             return uninstall()
         if command == "status":
             return status()
+        if command == "fix":
+            return fix_now(args)
         parser.print_help()
         return 1
     except KeyboardInterrupt:
-        logging.getLogger("alfa-txpower-keeper").info("Interrupted")
+        logging.getLogger("atxpk").info("Interrupted")
         return 130
     except Exception as exc:
-        logging.getLogger("alfa-txpower-keeper").exception("Fatal error: %s", exc)
+        logging.getLogger("atxpk").exception("Fatal error: %s", exc)
         return 1
 
 
