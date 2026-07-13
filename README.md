@@ -93,6 +93,7 @@ sudo iw dev wlan0 info
 Clone the repository and install the systemd service:
 
 ```bash
+git clone https://github.com/KiMiGuel/ALFA-TXPower-Keeper
 cd ~/atxpk
 sudo ./atxpk install
 ```
