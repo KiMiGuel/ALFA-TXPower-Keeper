@@ -4,7 +4,7 @@
  \/ /`--'`--'`--'`--'`--'`--'`--'`--'`--'\/ / 
  / /\                                    / /\ 
 / /\ \  .d8b.  db      d88888b  .d8b.   / /\ \\n\ \/ / d8' `8b 88      88'     d8' `8b  \ \/ /
- \/ /  88ooo88 88      88ooo   88ooo88   \/ /   ATXPK v1.1.0
+ \/ /  88ooo88 88      88ooo   88ooo88   \/ /   ATXPK v1.2.0
  / /\  88~~~88 88      88~~~   88~~~88   / /\ 
 / /\ \ 88   88 88booo. 88      88   88  / /\ \\n\ \/ / YP   YP Y88888P YP      YP   YP  \ \/ /
  \/ /                                    \/ / 
@@ -18,7 +18,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.7+](https://img.shields.io/badge/python-3.7+-blue.svg)](https://www.python.org/downloads/)
 [![Platform: Linux](https://img.shields.io/badge/platform-linux-lightgrey.svg)](https://www.kernel.org/)
-[![Version](https://img.shields.io/badge/version-v1.1.0-blue.svg)](#)
+[![Version](https://img.shields.io/badge/version-v1.2.0-blue.svg)](#)
 [![GitHub stars](https://img.shields.io/github/stars/KiMiGuel/ALFA-TXPower-Keeper?style=social)](https://github.com/KiMiGuel/ALFA-TXPower-Keeper/stargazers)
 
 A simple Python utility to help understand and manage TX power readings on the Alfa ACHM (MT7610U) WiFi adapter on Linux.
@@ -73,7 +73,7 @@ sudo airmon-ng check kill
 sudo ip link set wlan0 down
 sudo iw dev wlan0 set type monitor
 sudo ip link set wlan0 up
-sudo iw dev wlan0 set channel 1
+sudo iw dev wlan0 set channel 149
 sudo iw dev wlan0 info
 ```
 
@@ -123,11 +123,13 @@ sudo ./atxpk
 
 Menu options:
 
-1. **Fix Now** — connect the Alfa and apply the patch immediately.
-2. **Install Service** — install the systemd service and udev rules.
-3. **Uninstall Service** — remove the systemd service and udev rules.
-4. **Check Status** — show adapter presence, phy, interface, and TX power.
-5. **Exit**
+1. **Fix Now** — detect the Alfa and apply the EEPROM patch/iw fallback.
+2. **Monitor & Patch** — switch to monitor mode on channel 149, then apply the fix (most reliable TX-power reading).
+3. **Fix iw reg** — set the regulatory domain to BO and verify it.
+4. **Install Service** — install the systemd service and udev rules.
+5. **Uninstall Service** — remove the systemd service and udev rules.
+6. **Check Status** — show adapter presence, phy, interface, permanent MAC, and TX power.
+7. **Exit**
 
 ### Manual commands
 
@@ -178,8 +180,9 @@ This stops the service, removes the systemd/udev integration, and deletes
 3. Mount debugfs if necessary.
 4. Attempt to write `0x1e` to offset `0x52` of the discovered EEPROM node.
 5. Read back the byte. If it equals `0x1e`, the patch is verified.
-6. If verification fails, enter the `iw` fallback loop.
-7. If the adapter disappears, reset state and wait for re-insertion.
+6. For interactive modes, switch the interface to monitor mode, lock channel 149, and read the real TX power.
+7. If the target TX power is not reached, enter the `iw` fallback loop.
+8. If the adapter disappears, reset state and wait for re-insertion.
 
 ## Important notes
 

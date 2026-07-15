@@ -10,6 +10,12 @@ Secondary method: continuously re-apply `iw dev <iface> set txpower fixed 2000`.
 The correct phy is discovered at runtime by matching the USB device against
 /sys/class/ieee80211/phy*/device. Phy numbers are never hardcoded.
 
+NEW IN v1.2.0:
+- _apply_fix now verifies TX power in monitor mode on a locked channel
+- New menu options: "Monitor & Patch" and "Fix iw reg"
+- Reordered interactive menu
+- Permanent MAC address shown in status
+
 NEW IN v1.1.0:
 - Interactive terminal menu (run without args)
 - "Connect USB" mode with auto-detection
@@ -37,7 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
-__version__ = "1.1.0"
+__version__ = "1.2.0"
 
 VENDOR_ID = "0e8d"
 PRODUCT_ID = "7610"
@@ -48,6 +54,7 @@ DEFAULT_EEPROM_OFFSET = 0x52
 DEFAULT_EEPROM_VALUE = 0x1E
 DEFAULT_MAX_RETRIES = 30
 DEFAULT_RETRY_DELAY = 1
+DEFAULT_MONITOR_CHANNEL = 149
 
 SYSFS_USB = Path("/sys/bus/usb/devices")
 SYSFS_IEEE80211 = Path("/sys/class/ieee80211")
@@ -147,10 +154,12 @@ def print_menu() -> None:
     print(f"{C_BOLD}║         ATXPK v{__version__:<6}                 ║{C_RESET}")
     print(f"{C_BOLD}╠══════════════════════════════════════╣{C_RESET}")
     print(f"{C_BOLD}║{C_RESET}  {C_GREEN}[1]{C_RESET} Fix Now — Connect USB & Apply   {C_BOLD}║{C_RESET}")
-    print(f"{C_BOLD}║{C_RESET}  {C_YELLOW}[2]{C_RESET} Install Service (Persistent)    {C_BOLD}║{C_RESET}")
-    print(f"{C_BOLD}║{C_RESET}  {C_RED}[3]{C_RESET} Uninstall Service              {C_BOLD}║{C_RESET}")
-    print(f"{C_BOLD}║{C_RESET}  {C_CYAN}[4]{C_RESET} Check Status                   {C_BOLD}║{C_RESET}")
-    print(f"{C_BOLD}║{C_RESET}  {C_MAGENTA}[5]{C_RESET} Exit                           {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_YELLOW}[2]{C_RESET} Monitor & Patch                {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_RED}[3]{C_RESET} Fix iw reg — Regulatory domain  {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_CYAN}[4]{C_RESET} Install Service (Persistent)    {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_MAGENTA}[5]{C_RESET} Uninstall Service              {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_BLUE}[6]{C_RESET} Check Status                   {C_BOLD}║{C_RESET}")
+    print(f"{C_BOLD}║{C_RESET}  {C_CYAN}[7]{C_RESET} Exit                           {C_BOLD}║{C_RESET}")
     print(f"{C_BOLD}╚══════════════════════════════════════╝{C_RESET}\n")
 
 
@@ -200,7 +209,7 @@ def require_root() -> None:
 # Device discovery
 # ---------------------------------------------------------------------------
 def find_adapter() -> Optional[AdapterInfo]:
-    """Find the first USB device with VID:PID 0e8d:7610."""
+    """Find the USB adapter by VID:PID (never by a randomized MAC address)."""
     for child in SYSFS_USB.iterdir():
         vid = read_text(child / "idVendor")
         pid = read_text(child / "idProduct")
@@ -311,6 +320,29 @@ def iw_set_txpower(interface: str, dbm: int) -> bool:
 
 def iface_exists(interface: str) -> bool:
     return (Path("/sys/class/net") / interface).is_dir()
+
+
+def set_monitor_mode(interface: str, channel: int = 1) -> bool:
+    """Put interface in monitor mode and lock a channel for real TX-power readings."""
+    logger = logging.getLogger("atxpk")
+    run("ip", "link", "set", interface, "down")
+    if run("iw", "dev", interface, "set", "type", "monitor").returncode != 0:
+        logger.warning("Failed to set %s type monitor", interface)
+        return False
+    if run("ip", "link", "set", interface, "up").returncode != 0:
+        logger.warning("Failed to bring %s up", interface)
+        return False
+    if run("iw", "dev", interface, "set", "channel", str(channel)).returncode != 0:
+        logger.warning("Failed to lock %s to channel %d", interface, channel)
+        return False
+    time.sleep(0.3)
+    return True
+
+
+def get_permaddr(interface: str) -> Optional[str]:
+    """Return the permanent MAC address for an interface (not a randomized one)."""
+    path = Path("/sys/class/net") / interface / "permaddr"
+    return read_text(path)
 
 
 # ---------------------------------------------------------------------------
@@ -515,6 +547,7 @@ class Keeper:
 # ---------------------------------------------------------------------------
 def fix_now(args: argparse.Namespace) -> int:
     """Interactive 'Connect USB' mode — smart detection."""
+    require_root()
     print_banner()
     print(f"{C_CYAN}[*]{C_RESET} {C_BOLD}Fix Now Mode{C_RESET}\n")
 
@@ -576,8 +609,86 @@ def fix_now(args: argparse.Namespace) -> int:
     return result
 
 
+def fix_iw_reg() -> int:
+    """Set and verify the BO regulatory domain."""
+    require_root()
+    print(f"\n{C_CYAN}[*]{C_RESET} {C_BOLD}Fix iw reg — Regulatory domain{C_RESET}\n")
+
+    regdb = Path("/lib/firmware/regulatory.db")
+    if not regdb.exists():
+        print(f"{C_YELLOW}[!]{C_RESET} Regulatory database not found: {regdb}")
+        print(f"{C_CYAN}[*]{C_RESET} Install it with: {C_BOLD}sudo apt install wireless-regdb{C_RESET}\n")
+        return 1
+
+    print(f"{C_GREEN}[+]{C_RESET} Regulatory database found: {regdb}")
+    print(f"{C_CYAN}[*]{C_RESET} Setting regulatory domain to BO...")
+
+    r = run("iw", "reg", "set", "BO")
+    if r.returncode != 0:
+        print(f"{C_RED}[!]{C_RESET} iw reg set BO failed: {r.stderr.strip()}\n")
+        return 1
+
+    time.sleep(0.3)
+    print(f"{C_GREEN}[+]{C_RESET} Regulatory domain set to BO.\n")
+
+    print(f"{C_CYAN}[*]{C_RESET} Verifying with `iw reg get`:")
+    r = run("iw", "reg", "get")
+    print(r.stdout if r.returncode == 0 else r.stderr)
+    print()
+
+    print(f"{C_CYAN}[*]{C_RESET} Per-phy regulatory info:")
+    if SYSFS_IEEE80211.is_dir():
+        for phy_dir in sorted(SYSFS_IEEE80211.iterdir()):
+            if not phy_dir.name.startswith("phy"):
+                continue
+            print(f"--- {phy_dir.name} ---")
+            r = run("iw", "phy", phy_dir.name, "info")
+            print(r.stdout if r.returncode == 0 else r.stderr)
+    print()
+    return 0
+
+
+def monitor_and_patch(args: argparse.Namespace) -> int:
+    """Put the adapter in monitor mode, then apply the EEPROM patch."""
+    require_root()
+    print_banner()
+    print(f"{C_CYAN}[*]{C_RESET} {C_BOLD}Monitor & Patch Mode{C_RESET}\n")
+
+    keeper = Keeper(
+        interface=args.interface,
+        target_dbm=args.target_dbm,
+        interval=args.interval,
+        eeprom_offset=args.eeprom_offset,
+        eeprom_value=args.eeprom_value,
+        max_retries=args.max_retries,
+    )
+
+    adapter = find_adapter()
+    if not adapter:
+        print(f"{C_YELLOW}[!]{C_RESET} Alfa not detected. Plug it in and try again.\n")
+        return 1
+
+    print(f"{C_GREEN}[+]{C_RESET} Alfa detected: {C_BOLD}{adapter.vendor_id}:{adapter.product_id}{C_RESET}")
+    print(f"{C_GREEN}[+]{C_RESET} Bus {adapter.busnum} Device {adapter.devnum}")
+    print(f"{C_CYAN}[*]{C_RESET} Waiting for phy...")
+    phy_info = keeper.wait_for_phy(adapter)
+    if not phy_info:
+        print(f"{C_RED}[!]{C_RESET} Could not find wireless phy for adapter.\n")
+        return 1
+
+    iface = phy_info.interface
+    if iface:
+        print(f"{C_CYAN}[*]{C_RESET} Setting {iface} to monitor mode on channel {DEFAULT_MONITOR_CHANNEL}...")
+        if not set_monitor_mode(iface, channel=DEFAULT_MONITOR_CHANNEL):
+            print(f"{C_YELLOW}[!]{C_RESET} Monitor-mode setup failed, continuing anyway...\n")
+    else:
+        print(f"{C_YELLOW}[!]{C_RESET} No interface found.\n")
+
+    return _apply_fix(keeper, phy_info)
+
+
 def _apply_fix(keeper: Keeper, phy_info: PhyInfo) -> int:
-    """Apply the EEPROM patch and iw fallback, return exit code."""
+    """Apply the EEPROM patch, switch to monitor mode, and verify real TX power."""
     print(f"{C_GREEN}[+]{C_RESET} PHY: {C_BOLD}{phy_info.phy}{C_RESET}")
     print(f"{C_GREEN}[+]{C_RESET} Interface: {C_BOLD}{phy_info.interface or 'N/A'}{C_RESET}\n")
 
@@ -590,28 +701,35 @@ def _apply_fix(keeper: Keeper, phy_info: PhyInfo) -> int:
         print(f"{C_YELLOW}[!]{C_RESET} EEPROM patch failed, trying iw fallback...\n")
 
     iface = phy_info.interface
-    if iface:
+    if not iface:
+        print(f"{C_YELLOW}[!]{C_RESET} No interface found — cannot verify TX power.\n")
+        return 1
+
+    print(f"{C_CYAN}[*]{C_RESET} Switching {iface} to monitor mode on channel {DEFAULT_MONITOR_CHANNEL} for real TX-power reading...")
+    monitor_ok = set_monitor_mode(iface, channel=DEFAULT_MONITOR_CHANNEL)
+    if not monitor_ok:
+        print(f"{C_YELLOW}[!]{C_RESET} Could not set monitor mode; reading may show the managed-mode placeholder.\n")
+
+    tx = current_txpower(iface)
+    if tx is not None:
+        print(f"{C_CYAN}[*]{C_RESET} Current TX power: {C_BOLD}{tx:.1f} dBm{C_RESET}")
+
+    if not (tx and tx >= 15):
+        print(f"{C_CYAN}[*]{C_RESET} Applying iw txpower fallback...")
+        keeper.apply_iw(phy_info)
+        time.sleep(0.5)
         tx = current_txpower(iface)
         if tx is not None:
-            print(f"{C_CYAN}[*]{C_RESET} Current TX power: {C_BOLD}{tx:.1f} dBm{C_RESET}")
+            print(f"{C_CYAN}[*]{C_RESET} TX power after fallback: {C_BOLD}{tx:.1f} dBm{C_RESET}")
 
-        if not (tx and tx >= keeper.target_dbm):
-            print(f"{C_CYAN}[*]{C_RESET} Applying iw txpower fallback...")
-            keeper.apply_iw(phy_info)
-            time.sleep(0.5)
-            tx = current_txpower(iface)
+    if tx and tx >= 15:
+        print(f"\n{C_GREEN}[+]{C_RESET} {C_BOLD}SUCCESS!{C_RESET} TX power is now {C_BOLD}{tx:.1f} dBm{C_RESET}")
+        print(f"{C_GREEN}[+]{C_RESET} Fix applied for this session.\n")
+        return 0
 
-        if tx and tx >= keeper.target_dbm:
-            print(f"\n{C_GREEN}[+]{C_RESET} {C_BOLD}SUCCESS!{C_RESET} TX power is now {C_BOLD}{tx:.1f} dBm{C_RESET}")
-            print(f"{C_GREEN}[+]{C_RESET} Fix applied for this session.\n")
-            return 0
-        else:
-            tx_str = f"{tx:.1f} dBm" if tx else "unknown"
-            print(f"\n{C_YELLOW}[!]{C_RESET} TX power is {tx_str} — may need driver fix or reg domain setup.\n")
-            return 1
-    else:
-        print(f"{C_YELLOW}[!]{C_RESET} No interface found — cannot verify TX power.\n")
-        return 1 if not eeprom_ok else 0
+    tx_str = f"{tx:.1f} dBm" if tx else "unknown"
+    print(f"\n{C_YELLOW}[!]{C_RESET} TX power is {tx_str} — may need driver fix or reg domain setup.\n")
+    return 1
 
 
 def menu() -> int:
@@ -620,13 +738,20 @@ def menu() -> int:
 
     while True:
         print_menu()
-        choice = input(f"{C_BOLD}Select option [1-5]: {C_RESET}").strip()
+        choice = input(f"{C_BOLD}Select option [1-7]: {C_RESET}").strip()
 
         if choice == "1":
             args = build_parser().parse_args([])
             return fix_now(args)
 
         elif choice == "2":
+            args = build_parser().parse_args([])
+            return monitor_and_patch(args)
+
+        elif choice == "3":
+            return fix_iw_reg()
+
+        elif choice == "4":
             require_root()
             print(f"\n{C_CYAN}[*]{C_RESET} Installing systemd service...\n")
             ret = install()
@@ -637,7 +762,7 @@ def menu() -> int:
                 print(f"{C_RED}[!]{C_RESET} Installation failed. Check logs above.\n")
             return ret
 
-        elif choice == "3":
+        elif choice == "5":
             require_root()
             print(f"\n{C_YELLOW}[!]{C_RESET} Uninstalling systemd service...\n")
             ret = uninstall()
@@ -645,16 +770,16 @@ def menu() -> int:
                 print(f"{C_GREEN}[+]{C_RESET} Service uninstalled.\n")
             return ret
 
-        elif choice == "4":
+        elif choice == "6":
             print(f"\n{C_CYAN}[*]{C_RESET} Checking adapter status...\n")
             return status()
 
-        elif choice == "5":
+        elif choice == "7":
             print(f"\n{C_CYAN}[*]{C_RESET} Exiting. Stay safe!\n")
             return 0
 
         else:
-            print(f"{C_RED}[!]{C_RESET} Invalid option. Please choose 1-5.\n")
+            print(f"{C_RED}[!]{C_RESET} Invalid option. Please choose 1-7.\n")
 
 
 # ---------------------------------------------------------------------------
@@ -758,8 +883,11 @@ def status() -> int:
         iface = find_interface(phy)
         tx = current_txpower(iface) if iface else None
         eeprom = eeprom_path(phy)
+        permaddr = get_permaddr(iface) if iface else None
         print(f"{C_GREEN}[+]{C_RESET}   Phy:    {phy}")
         print(f"{C_GREEN}[+]{C_RESET}   Iface:  {iface or 'N/A'}")
+        if permaddr:
+            print(f"{C_GREEN}[+]{C_RESET}   Permaddr: {permaddr}")
         tx_color = C_GREEN if (tx and tx >= 15) else C_YELLOW if (tx and tx >= 10) else C_RED
         print(f"{C_GREEN}[+]{C_RESET}   TX pwr: {tx_color}{tx if tx is not None else 'N/A'} dBm{C_RESET}")
         print(f"{C_GREEN}[+]{C_RESET}   EEPROM: {eeprom or 'N/A'}")
