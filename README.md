@@ -1,19 +1,25 @@
 ```text
  .--..--..--..--..--..--..--..--..--..--..--. 
-/ .. \.. \.. \.. \.. \.. \.. \.. \.. \.. \.. \\n\ \ /\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ \ / /
+/ .. \.. \.. \.. \.. \.. \.. \.. \.. \.. \.. \
+\ \ /\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ \ / /
  \/ /`--'`--'`--'`--'`--'`--'`--'`--'`--'\/ / 
  / /\                                    / /\ 
-/ /\ \  .d8b.  db      d88888b  .d8b.   / /\ \\n\ \/ / d8' `8b 88      88'     d8' `8b  \ \/ /
+/ /\ \  .d8b.  db      d88888b  .d8b.   / /\ \
+\ \/ / d8' `8b 88      88'     d8' `8b  \ \/ /
  \/ /  88ooo88 88      88ooo   88ooo88   \/ /   ATXPK v1.2.0
  / /\  88~~~88 88      88~~~   88~~~88   / /\ 
-/ /\ \ 88   88 88booo. 88      88   88  / /\ \\n\ \/ / YP   YP Y88888P YP      YP   YP  \ \/ /
+/ /\ \ 88   88 88booo. 88      88   88  / /\ \
+\ \/ / YP   YP Y88888P YP      YP   YP  \ \/ /
  \/ /                                    \/ / 
  / /\.--..--..--..--..--..--..--..--..--./ /\ 
-/ /\ \.. \.. \.. \.. \.. \.. \.. \.. \.. \/\ \\n\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `' /
+/ /\ \.. \.. \.. \.. \.. \.. \.. \.. \.. \/\ \
+\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `' /
  `--'`--'`--'`--'`--'`--'`--'`--'`--'`--'`--' 
 ```
 
 # atxpk — Alfa ACHM TX Power Keeper
+
+**For English, click [here](https://github.com/KiMiGuel/ALFA-TXPower-Keeper/blob/main/README.md).**
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.7+](https://img.shields.io/badge/python-3.7+-blue.svg)](https://www.python.org/downloads/)
@@ -21,52 +27,52 @@
 [![Version](https://img.shields.io/badge/version-v1.2.0-blue.svg)](#)
 [![GitHub stars](https://img.shields.io/github/stars/KiMiGuel/ALFA-TXPower-Keeper?style=social)](https://github.com/KiMiGuel/ALFA-TXPower-Keeper/stargazers)
 
-A simple Python utility to help understand and manage TX power readings on the Alfa ACHM (MT7610U) WiFi adapter on Linux.
+Una utilidad sencilla en Python para entender y gestionar las lecturas de TX power del adaptador WiFi Alfa ACHM (MT7610U) en Linux.
 
-## What This Script Does
+## Qué Hace Este Script
 
-`atxpk` helps you:
+`atxpk` te ayuda a:
 
-- Check current TX power and adapter state for your Alfa ACHM.
-- Apply an EEPROM patch to keep the adapter at the target TX power.
-- Use an `iw` fallback loop when the EEPROM patch cannot be verified.
-- Install a systemd service so the fix applies automatically on plug-in.
-- Understand why `iw dev` TX power readings behave the way they do.
+- Consultar el TX power actual y el estado del adaptador Alfa ACHM.
+- Aplicar un parche EEPROM para mantener el adaptador en el TX power objetivo.
+- Usar un bucle de respaldo con `iw` cuando el parche EEPROM no puede verificarse.
+- Instalar un servicio systemd para que la corrección se aplique automáticamente al conectar el adaptador.
+- Entender por qué las lecturas de TX power de `iw dev` se comportan como lo hacen.
 
-## The "7 dBm Mystery" — Explained
+## El «Misterio de los 7 dBm» — Explicado
 
-If you've seen your Alfa show `txpower 7.00 dBm` and panicked, here's what we learned after testing across three platforms:
+Si has visto tu Alfa mostrar `txpower 7.00 dBm` y entraste en pánico, esto es lo que aprendimos tras probar en tres plataformas:
 
-### Tested Platforms
+### Plataformas Probadas
 
-| Platform | Device | Architecture |
-|----------|--------|--------------|
+| Plataforma | Dispositivo | Arquitectura |
+|------------|-------------|--------------|
 | Kali 3 | MacBook USB boot | x86_64 |
 | Kali 2 | Raspberry Pi 4 | ARM64 |
 | Kali 1 | Raspberry Pi 3B+ | ARM |
 
-### Key Finding
+### Hallazgo Clave
 
-**`iw dev` TX power is NOT a live measurement.** It's a **calibration value from the adapter's EEPROM**, specific to each channel/frequency band. It does NOT change with regulatory domain settings.
+**El TX power de `iw dev` NO es una medición en vivo.** Es un **valor de calibración de la EEPROM del adaptador**, específico de cada canal/banda de frecuencia. NO cambia con los ajustes del regulatory domain.
 
-### What We Found
+### Lo Que Encontramos
 
-| Channel | Band | TX Power (all platforms) |
-|---------|------|--------------------------|
+| Canal | Banda | TX Power (todas las plataformas) |
+|-------|-------|----------------------------------|
 | 1, 6 | 2.4 GHz | ~4 dBm |
 | 11 | 2.4 GHz | ~5 dBm |
 | 36, 149 | 5 GHz | ~17 dBm |
 | 165 | 5 GHz | ~19 dBm |
 
-### The 7 dBm "Bug"
+### El «Bug» de los 7 dBm
 
-**7 dBm is just a placeholder.** When the interface is in **managed mode** with no active channel set, `iw dev` shows 7 dBm as a default value. This is NOT your actual TX power.
+**7 dBm es solo un valor de relleno (placeholder).** Cuando la interfaz está en **managed mode** sin un canal activo configurado, `iw dev` muestra 7 dBm como valor por defecto. Ese NO es tu TX power real.
 
-**To see real TX power values:**
+**Para ver los valores reales de TX power:**
 
-1. Put interface in monitor mode
-2. Set a specific channel
-3. Check `iw dev` again
+1. Pon la interfaz en monitor mode
+2. Fija un canal específico
+3. Consulta `iw dev` de nuevo
 
 ```bash
 sudo airmon-ng check kill
@@ -79,18 +85,18 @@ sudo iw dev wlan0 info
 
 ### Regulatory Domain
 
-`iw reg set` may or may not apply to your adapter's PHY depending on your kernel/driver setup. But **it does NOT affect the `iw dev` txpower reading** — that comes from the adapter's own calibration table regardless of what `iw reg get` shows.
+`iw reg set` puede o no aplicarse al PHY de tu adaptador dependiendo de tu kernel/driver. Pero **NO afecta la lectura de txpower de `iw dev`** — esa proviene de la propia tabla de calibración del adaptador, sin importar lo que muestre `iw reg get`.
 
-## Why This Matters
+## Por Qué Importa
 
-- **Don't trust 7 dBm in managed mode** — it's meaningless.
-- **Don't panic if reg domain shows "99" or "UNSET"** — the adapter still works at its calibrated power.
-- **Monitor mode + locked channel = real numbers**.
-- Your actual transmit power is determined by the adapter firmware, not what `iw` displays.
+- **No confíes en 7 dBm en managed mode** — no significa nada.
+- **No entres en pánico si el reg domain muestra «99» o «UNSET»** — el adaptador sigue funcionando a su potencia calibrada.
+- **Monitor mode + canal fijado = números reales**.
+- Tu potencia de transmisión real la determina el firmware del adaptador, no lo que muestra `iw`.
 
-## Installation
+## Instalación
 
-Clone the repository and install the systemd service:
+Clona el repositorio e instala el servicio systemd:
 
 ```bash
 git clone https://github.com/KiMiGuel/ALFA-TXPower-Keeper
@@ -98,40 +104,40 @@ cd ~/atxpk
 sudo ./atxpk install
 ```
 
-This will:
+Esto hará lo siguiente:
 
-- Copy the keeper to `/opt/atxpk/`
-- Create `/usr/local/sbin/atxpk`
-- Install the systemd service `atxpk.service`
-- Install the udev rule `99-atxpk.rules`
-- Start and enable the service
+- Copiar el keeper a `/opt/atxpk/`
+- Crear `/usr/local/sbin/atxpk`
+- Instalar el servicio systemd `atxpk.service`
+- Instalar la regla udev `99-atxpk.rules`
+- Iniciar y habilitar el servicio
 
-Check status:
+Consultar el estado:
 
 ```bash
 sudo systemctl status atxpk
 sudo journalctl -u atxpk -f
 ```
 
-## Usage
+## Uso
 
-Run without arguments to open the interactive menu:
+Ejecuta sin argumentos para abrir el menú interactivo:
 
 ```bash
 sudo ./atxpk
 ```
 
-Menu options:
+Opciones del menú:
 
-1. **Fix Now** — detect the Alfa and apply the EEPROM patch/iw fallback.
-2. **Monitor & Patch** — switch to monitor mode on channel 149, then apply the fix (most reliable TX-power reading).
-3. **Fix iw reg** — set the regulatory domain to BO and verify it.
-4. **Install Service** — install the systemd service and udev rules.
-5. **Uninstall Service** — remove the systemd service and udev rules.
-6. **Check Status** — show adapter presence, phy, interface, permanent MAC, and TX power.
-7. **Exit**
+1. **Fix Now** — detecta el Alfa y aplica el parche EEPROM / el respaldo con iw.
+2. **Monitor & Patch** — cambia a monitor mode en el canal 149 y luego aplica la corrección (la lectura de TX power más fiable).
+3. **Fix iw reg** — configura el regulatory domain en BO y lo verifica.
+4. **Install Service** — instala el servicio systemd y las reglas udev.
+5. **Uninstall Service** — elimina el servicio systemd y las reglas udev.
+6. **Check Status** — muestra la presencia del adaptador, phy, interfaz, MAC permanente y TX power.
+7. **Exit** — salir.
 
-### Manual commands
+### Comandos manuales
 
 ```bash
 # Show adapter state
@@ -151,87 +157,87 @@ sudo ./atxpk -v daemon
 sudo ./atxpk oneshot -v
 ```
 
-### Command-line options
+### Opciones de línea de comandos
 
-| Option | Default | Description |
-|--------|---------|-------------|
-| -i, --interface | auto-discover | Optional interface name for iw fallback |
-| -t, --target-dbm | 20 | Target TX power in dBm |
-| --interval | 3 | Daemon check interval in seconds |
-| --eeprom-offset | 0x52 | EEPROM offset to patch |
-| --eeprom-value | 0x1e | EEPROM value to write |
-| --max-retries | 30 | Retries when waiting for adapter/phy |
+| Opción | Por defecto | Descripción |
+|--------|-------------|-------------|
+| -i, --interface | auto-discover | Nombre de interfaz opcional para el respaldo con iw |
+| -t, --target-dbm | 20 | TX power objetivo en dBm |
+| --interval | 3 | Intervalo de comprobación del daemon en segundos |
+| --eeprom-offset | 0x52 | Offset de EEPROM a parchear |
+| --eeprom-value | 0x1e | Valor EEPROM a escribir |
+| --max-retries | 30 | Reintentos al esperar el adaptador/phy |
 
-## Uninstallation
+## Desinstalación
 
 ```bash
 sudo ./atxpk uninstall
 ```
 
-This stops the service, removes the systemd/udev integration, and deletes
-`/opt/atxpk` and `/usr/local/sbin/atxpk`.
+Esto detiene el servicio, elimina la integración systemd/udev y borra
+`/opt/atxpk` y `/usr/local/sbin/atxpk`.
 
-## How it works
+## Cómo funciona
 
-1. On startup (or when the daemon wakes), enumerate USB devices for
+1. Al arrancar (o cuando el daemon despierta), enumera los dispositivos USB con
    `idVendor=0e8d`, `idProduct=7610`.
-2. For each `phy*` in `/sys/class/ieee80211/`, resolve the `device` symlink
-   and check whether it belongs to the matched USB device.
-3. Mount debugfs if necessary.
-4. Attempt to write `0x1e` to offset `0x52` of the discovered EEPROM node.
-5. Read back the byte. If it equals `0x1e`, the patch is verified.
-6. For interactive modes, switch the interface to monitor mode, lock channel 149, and read the real TX power.
-7. If the target TX power is not reached, enter the `iw` fallback loop.
-8. If the adapter disappears, reset state and wait for re-insertion.
+2. Para cada `phy*` en `/sys/class/ieee80211/`, resuelve el enlace simbólico
+   `device` y comprueba si pertenece al dispositivo USB encontrado.
+3. Monta debugfs si es necesario.
+4. Intenta escribir `0x1e` en el offset `0x52` del nodo EEPROM descubierto.
+5. Lee el byte de vuelta. Si es igual a `0x1e`, el parche queda verificado.
+6. En los modos interactivos, cambia la interfaz a monitor mode, fija el canal 149 y lee el TX power real.
+7. Si no se alcanza el TX power objetivo, entra en el bucle de respaldo con `iw`.
+8. Si el adaptador desaparece, reinicia el estado y espera la reconexión.
 
-## Important notes
+## Notas importantes
 
-- The debugfs EEPROM node may appear as mode `0400` (read-only). The tool
-  attempts the write directly, because many kernels still allow root to write
-  to it via `dd`.
-- The `iw set txpower` fallback is a best-effort workaround. The `mt76x0u`
-  driver binds TX power to EEPROM values, so `iw` may be ignored depending on
-  kernel version and driver state.
-- A complete fix requires patching the kernel driver itself; this tool is a
-  user-space workaround.
+- El nodo EEPROM de debugfs puede aparecer con modo `0400` (solo lectura). La
+  herramienta intenta la escritura directamente, porque muchos kernels aún
+  permiten a root escribir en él mediante `dd`.
+- El respaldo `iw set txpower` es un workaround de mejor esfuerzo. El driver
+  `mt76x0u` vincula el TX power a los valores de la EEPROM, así que `iw` puede
+  ser ignorado dependiendo de la versión del kernel y del estado del driver.
+- Una corrección completa requiere parchear el propio driver del kernel; esta
+  herramienta es un workaround en espacio de usuario.
 
-## Troubleshooting
+## Solución de problemas
 
-**Service fails to start:**
+**El servicio no arranca:**
 
 ```bash
 sudo journalctl -u atxpk -n 50
 ```
 
-**Adapter not detected:**
+**No se detecta el adaptador:**
 
-- Confirm the adapter is plugged in.
-- Check `lsusb | grep 0e8d:7610`.
+- Confirma que el adaptador está conectado.
+- Comprueba `lsusb | grep 0e8d:7610`.
 
-**EEPROM patch fails:**
+**El parche EEPROM falla:**
 
-- Some kernels hard-lock the debugfs EEPROM node. The tool will automatically
-  fall back to the `iw` loop.
+- Algunos kernels bloquean fuertemente el nodo EEPROM de debugfs. La herramienta
+  recurrirá automáticamente al bucle de `iw`.
 
-**Wrong or missing interface name:**
+**Nombre de interfaz incorrecto o ausente:**
 
-- The tool auto-discovers the interface from the matched `phyX`. If that
-  fails, pass `-i <interface>` or set it in the systemd service `ExecStart`
-  line.
-- If no interface is found, EEPROM patching still runs, but `iw` fallback
-  and TX power verification are skipped.
+- La herramienta autodetecta la interfaz a partir del `phyX` correspondiente. Si
+  eso falla, pasa `-i <interface>` o configúralo en la línea `ExecStart`
+  del servicio systemd.
+- Si no se encuentra ninguna interfaz, el parcheo EEPROM se ejecuta igualmente,
+  pero el respaldo con `iw` y la verificación de TX power se omiten.
 
-## Dependencies
+## Dependencias
 
 - `iw` (wireless tools)
-- `airmon-ng` (aircrack-ng suite) — for monitor-mode diagnostics
+- `airmon-ng` (suite aircrack-ng) — para diagnósticos en monitor mode
 - Python 3.7+
-- systemd — for service/udev integration
+- systemd — para la integración de servicio/udev
 
-## Credits
+## Créditos
 
-Testing and validation done across MacBook USB boot, Raspberry Pi 4, and Raspberry Pi 3B+ running Kali Linux. Thanks to the morrownr/8812au-8821au-linux-wireless-drivers community for the diagnostic guidance.
+Pruebas y validación realizadas en MacBook USB boot, Raspberry Pi 4 y Raspberry Pi 3B+ ejecutando Kali Linux. Gracias a la comunidad morrownr/8812au-8821au-linux-wireless-drivers por la orientación en el diagnóstico.
 
 ---
 
-*Note: This script is for educational and diagnostic purposes. Always comply with local RF regulations.*
+*Nota: Este script tiene fines educativos y de diagnóstico. Cumple siempre con la normativa local sobre radiofrecuencia.*
