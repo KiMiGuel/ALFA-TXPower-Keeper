@@ -1,3 +1,5 @@
+**En Español haz click [aquí](https://github.com/KiMiGuel/ALFA-TXPower-Keeper/blob/spanish/README.md)**
+
 ```text
  .--..--..--..--..--..--..--..--..--..--..--. 
 / .. \.. \.. \.. \.. \.. \.. \.. \.. \.. \.. \\n\ \ /\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ \ / /
