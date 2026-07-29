@@ -2,7 +2,7 @@
 
 ```text
  .--..--..--..--..--..--..--..--..--..--..--. 
-/ .. \.. \.. \.. \.. \.. \.. \.. \.. \.. \.. \\n\ \ /\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ \ / /
+/ .. \.. \.. \.. \.. \.. \.. \.. \.. \.. \.. \\n\ \ /\ `\'\ `\'\ `\'\ `\'\ `\'\ `\'\ `\'\ `\'\ `\'\ \ / /
  \/ /`--'`--'`--'`--'`--'`--'`--'`--'`--'\/ / 
  / /\                                    / /\ 
 / /\ \  .d8b.  db      d88888b  .d8b.   / /\ \\n\ \/ / d8' `8b 88      88'     d8' `8b  \ \/ /
@@ -10,12 +10,12 @@
  / /\  88~~~88 88      88~~~   88~~~88   / /\ 
 / /\ \ 88   88 88booo. 88      88   88  / /\ \\n\ \/ / YP   YP Y88888P YP      YP   YP  \ \/ /
  \/ /                                    \/ / 
- / /\.--..--..--..--..--..--..--..--..--./ /\ 
-/ /\ \.. \.. \.. \.. \.. \.. \.. \.. \.. \/\ \\n\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `' /
+ / /\.--..--..--..--..--..--..--..--..--..--./ /\ 
+/ /\ \.. \.. \.. \.. \.. \.. \.. \.. \.. \/\ \\n`'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `'\ `' /
  `--'`--'`--'`--'`--'`--'`--'`--'`--'`--'`--' 
 ```
 
-# atxpk — Alfa ACHM TX Power Keeper
+# 📶 atxpk — Alfa ACHM TX Power Keeper 🔧
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![Python 3.7+](https://img.shields.io/badge/python-3.7+-blue.svg)](https://www.python.org/downloads/)
@@ -25,7 +25,7 @@
 
 A simple Python utility to help understand and manage TX power readings on the Alfa ACHM (MT7610U) WiFi adapter on Linux.
 
-## What This Script Does
+## ⚙️ What This Script Does
 
 `atxpk` helps you:
 
@@ -49,7 +49,7 @@ If you've seen your Alfa show `txpower 7.00 dBm` and panicked, here's what we le
 
 ### Key Finding
 
-**`iw dev` TX power is NOT a live measurement.** It's a **calibration value from the adapter's EEPROM**, specific to each channel/frequency band. It does NOT change with regulatory domain settings.
+**`iw dev` TX power is NOT a live measurement.** It's a **calibration value from the adapter's EEPROM**, specific to each channel/frequency band. It does NOT change with regulatory domain settings[...]
 
 ### What We Found
 
@@ -81,16 +81,16 @@ sudo iw dev wlan0 info
 
 ### Regulatory Domain
 
-`iw reg set` may or may not apply to your adapter's PHY depending on your kernel/driver setup. But **it does NOT affect the `iw dev` txpower reading** — that comes from the adapter's own calibration table regardless of what `iw reg get` shows.
+`iw reg set` may or may not apply to your adapter's PHY depending on your kernel/driver setup. But **it does NOT affect the `iw dev` txpower reading** — that comes from the adapter's own calibra[...]
 
-## Why This Matters
+## 🚀 Why This Matters
 
 - **Don't trust 7 dBm in managed mode** — it's meaningless.
 - **Don't panic if reg domain shows "99" or "UNSET"** — the adapter still works at its calibrated power.
 - **Monitor mode + locked channel = real numbers**.
 - Your actual transmit power is determined by the adapter firmware, not what `iw` displays.
 
-## Installation
+## ⚙️ Installation
 
 Clone the repository and install the systemd service:
 
@@ -115,7 +115,7 @@ sudo systemctl status atxpk
 sudo journalctl -u atxpk -f
 ```
 
-## Usage
+## 🚀 Usage
 
 Run without arguments to open the interactive menu:
 
@@ -164,7 +164,7 @@ sudo ./atxpk oneshot -v
 | --eeprom-value | 0x1e | EEPROM value to write |
 | --max-retries | 30 | Retries when waiting for adapter/phy |
 
-## Uninstallation
+## 🛠️ Uninstallation
 
 ```bash
 sudo ./atxpk uninstall
@@ -186,7 +186,7 @@ This stops the service, removes the systemd/udev integration, and deletes
 7. If the target TX power is not reached, enter the `iw` fallback loop.
 8. If the adapter disappears, reset state and wait for re-insertion.
 
-## Important notes
+## ⚠️ Important notes
 
 - The debugfs EEPROM node may appear as mode `0400` (read-only). The tool
   attempts the write directly, because many kernels still allow root to write
@@ -197,7 +197,7 @@ This stops the service, removes the systemd/udev integration, and deletes
 - A complete fix requires patching the kernel driver itself; this tool is a
   user-space workaround.
 
-## Troubleshooting
+## 🛠️ Troubleshooting
 
 **Service fails to start:**
 
@@ -223,16 +223,16 @@ sudo journalctl -u atxpk -n 50
 - If no interface is found, EEPROM patching still runs, but `iw` fallback
   and TX power verification are skipped.
 
-## Dependencies
+## 🔧 Dependencies
 
 - `iw` (wireless tools)
 - `airmon-ng` (aircrack-ng suite) — for monitor-mode diagnostics
 - Python 3.7+
 - systemd — for service/udev integration
 
-## Credits
+## 🙏 Credits
 
-Testing and validation done across MacBook USB boot, Raspberry Pi 4, and Raspberry Pi 3B+ running Kali Linux. Thanks to the morrownr/8812au-8821au-linux-wireless-drivers community for the diagnostic guidance.
+Testing and validation done across MacBook USB boot, Raspberry Pi 4, and Raspberry Pi 3B+ running Kali Linux. Thanks to the morrownr/8812au-8821au-linux-wireless-drivers community for the diagnos[...]
 
 ---
 
